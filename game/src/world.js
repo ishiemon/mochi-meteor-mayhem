@@ -8,6 +8,7 @@ import {
   PLAYER,
   POWERUP_BY_ID,
   POWERUPS,
+  STEP,
   TRIALS,
   WAVES,
 } from './config.js';
@@ -52,6 +53,14 @@ export function formatCommentary(ev) {
     default:
       return `PUN guards the Night Market on Wave ${ev.wave || 1} with ${ev.score || 0} PTS.`;
   }
+}
+
+export function deriveWaveVerdict(rec) {
+  if (!rec.cleared) return 'FELLED';
+  const waveDef = WAVES[rec.wave - 1];
+  if (rec.bossDefeated || (waveDef && waveDef.isBoss)) return 'BOSS DOWN';
+  if ((rec.damageTaken ?? 0) === 0) return 'PERFECT';
+  return 'CLEARED';
 }
 
 export function evaluateTrials(state) {
@@ -148,6 +157,10 @@ export function createWorld(random) {
         decidedBy: `W${waveNum} active`,
         starBurstKills: 0,
         lastSource: 'Paper Stars',
+        damageTaken: 0,
+        bossDefeated: false,
+        enemiesFelled: 0,
+        mochiSaved: 0,
       };
       state.waveHistory.push(rec);
     }
@@ -196,6 +209,16 @@ export function createWorld(random) {
     }
   }
 
+  function syncBossThreat(boss) {
+    const cfg = BOSS_SUMIO.phases[boss.phase] || BOSS_SUMIO.phases[1];
+    const total = 3;
+    const dmgFrac = (boss.maxCrownHp - Math.max(0, boss.crownHp)) / Math.max(1, boss.maxCrownHp);
+    boss.crownStages = total;
+    boss.crownCrackStage = boss.crownCracked ? total : Math.min(total - 1, Math.floor(dmgFrac * total));
+    boss.nextMoveName = cfg.moves[(boss.moveIndex + 1) % cfg.moves.length];
+    boss.nextMoveFrames = Math.max(1, Math.round(boss.attackTimer / STEP));
+  }
+
   function spawnBoss(phase = 1) {
     const cfg = BOSS_SUMIO.phases[phase] || BOSS_SUMIO.phases[1];
     state.boss = {
@@ -222,6 +245,7 @@ export function createWorld(random) {
       baseY: FIELD.playTop + 146,
       tentaclePhase: 0,
     };
+    syncBossThreat(state.boss);
     state.spawnLog.push(`boss:p${phase}@f${state.frame}`);
     setHeadline('SUMI-O DESCENDS!', `Wave ${state.wave} · Ink King Phase ${phase}`, '#eb5b49', 2.4);
     recordEvent({ type: 'boss_arrive', phase, hp: cfg.hp });
@@ -387,6 +411,7 @@ export function createWorld(random) {
     const pts = Math.round(enemy.score * mult);
     state.score += pts;
     addWaveScore(pts, sourceLabel);
+    ensureWaveRecord(state.wave).enemiesFelled += 1;
     pushSound('enemyKill');
     emitParticles(enemy.x, enemy.y, enemy.color, 10, 190);
     recordEvent({ type: 'enemy_kill', enemyName: enemy.name, points: pts, combo: state.combo, mult });
@@ -431,6 +456,7 @@ export function createWorld(random) {
 
     boss.hp -= damage;
     if (boss.hp > 0) {
+      syncBossThreat(boss);
       pushSound('hit');
       emitParticles(boss.x, boss.y, '#6b6787', 3, 130);
       return false;
@@ -447,6 +473,8 @@ export function createWorld(random) {
     const rec = ensureWaveRecord(state.wave);
     rec.scoreEarned += pts;
     rec.peakCombo = Math.max(rec.peakCombo, state.combo);
+    rec.enemiesFelled += 1;
+    rec.bossDefeated = true;
     if (!boss.crownCracked) {
       rec.decidedBy = `W${state.wave} SUMI-O folded (${state.combo}-hit combo)`;
     }
@@ -463,6 +491,7 @@ export function createWorld(random) {
 
   function collectGoldenMochi() {
     state.stats.mochisCaught += 1;
+    ensureWaveRecord(state.wave).mochiSaved += 1;
     let healed = false;
     let pts = 0;
     if (state.lives < PLAYER.maxLives) {
@@ -507,6 +536,7 @@ export function createWorld(random) {
       const rec = ensureWaveRecord(state.wave);
       rec.scoreEarned += pts;
       rec.starBurstKills += cleared;
+      rec.enemiesFelled += cleared;
       rec.decidedBy = `W${state.wave} decided by Star Burst (${cleared} foes)`;
       setHeadline('STAR BURST!', `${cleared} foes swept · +${pts} PTS`, '#f5c144', 2.2);
       pushSound('starBurst');
@@ -543,6 +573,7 @@ export function createWorld(random) {
     state.combo = 0;
     state.lives = Math.max(0, state.lives - 1);
     p.invuln = PLAYER.invulnerable;
+    ensureWaveRecord(state.wave).damageTaken += 1;
 
     let clearedBullets = 0;
     const r2 = PLAYER.hitClearRadius * PLAYER.hitClearRadius;
@@ -803,6 +834,7 @@ export function createWorld(random) {
           spawnEnemyBullet(boss.x, boss.y + 42, Math.cos(ang) * 235, Math.sin(ang) * 235, BOSS_SUMIO.name, '#eb5b49');
         }
       }
+      syncBossThreat(boss);
     }
 
     // Update enemy bullets

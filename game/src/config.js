@@ -177,13 +177,17 @@ export const TRIALS = [
 
 export function computeScaleStats() {
   const waves = WAVES.length;
+  const totalEnemies = WAVES.reduce(
+    (sum, w) => sum + w.patterns.reduce((pSum, p) => pSum + p.count, 0),
+    0,
+  );
   const enemyKinds = ENEMY_KINDS.length;
   const patterns = WAVES.reduce((sum, w) => sum + w.patterns.length, 0);
   const trials = TRIALS.length;
   const powerups = POWERUPS.length;
-  return { waves, enemyKinds, patterns, trials, powerups };
+  return { waves, totalEnemies, enemyKinds, patterns, trials, powerups };
 }
 
 export function formatScaleBanner(stats = computeScaleStats()) {
-  return `${stats.waves} WAVES \u00B7 ${stats.enemyKinds} ENEMY KINDS \u00B7 ${stats.patterns} PATTERNS \u00B7 ${stats.trials} TRIALS \u00B7 ${stats.powerups} POWER-UPS`;
+  return `${stats.waves} WAVES \u00B7 ${stats.totalEnemies} ENEMIES \u00B7 ${stats.enemyKinds} ENEMY KINDS \u00B7 ${stats.patterns} PATTERNS \u00B7 ${stats.trials} TRIALS \u00B7 ${stats.powerups} POWER-UPS`;
 }

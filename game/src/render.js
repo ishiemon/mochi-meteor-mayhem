@@ -11,9 +11,11 @@ import {
   PALETTE,
   PLAYER,
   POWERUP_BY_ID,
+  STEP,
   TRIALS,
   WAVES,
 } from './config.js';
+import { deriveWaveVerdict } from './world.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -522,6 +524,29 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
+  function drawBossThreatCallout(boss) {
+    const crownStages = boss.crownStages ?? 3;
+    const crownStage = boss.crownCrackStage ?? (boss.crownCracked ? crownStages : 0);
+    const nextMove = boss.nextMoveName || boss.moveName;
+    const nextFrames = boss.nextMoveFrames ?? Math.max(1, Math.round((boss.attackTimer ?? 0) / STEP));
+    const crownLine = `${boss.name} \u00B7 CROWN ${crownStage}/${crownStages} ${crownStage > 0 ? 'CRACKED' : 'INTACT'}`;
+    const moveLine = `${nextMove.toUpperCase()} IN ${nextFrames} ${nextFrames === 1 ? 'FRAME' : 'FRAMES'}`;
+    const w = 316;
+    const h = 54;
+    const cx = Math.max(FIELD.playLeft + w / 2 + 8, Math.min(FIELD.playRight - w / 2 - 8, boss.x));
+    const cy = Math.min(FIELD.playBottom - h - 10, boss.y + 178);
+    const tipX = Math.max(cx - w / 2 + 24, Math.min(cx + w / 2 - 24, boss.x));
+    poly(
+      [[tipX, cy - 10], [tipX - 9, cy + 2], [tipX + 9, cy + 2]],
+      'rgba(20, 25, 48, 0.94)',
+      PALETTE.vermilion,
+      2,
+    );
+    paperCard(cx - w / 2, cy, w, h, 'rgba(20, 25, 48, 0.94)', PALETTE.vermilion, 10);
+    drawText(crownLine, cx, cy + 22, 15, PALETTE.mochiGold, 'center');
+    drawText(moveLine, cx, cy + 43, 14, PALETTE.creamBright, 'center');
+  }
+
   function drawPickup(pk) {
     ctx.save();
     ctx.translate(pk.x, pk.y);
@@ -629,7 +654,10 @@ export function createRenderer(canvas) {
     }
 
     // Boss & enemies
-    if (state.boss) drawBoss(state.boss);
+    if (state.boss) {
+      drawBoss(state.boss);
+      drawBossThreatCallout(state.boss);
+    }
     for (let i = 0; i < state.enemies.length; i += 1) drawEnemy(state.enemies[i]);
 
     // Enemy darts/embers
@@ -700,9 +728,14 @@ export function createRenderer(canvas) {
       const b = state.boss;
       const bw = 420;
       const bx = (FIELD.width - bw) / 2;
+      const crownStages = b.crownStages ?? 3;
+      const crownStage = b.crownCrackStage ?? (b.crownCracked ? crownStages : 0);
+      const crownLabel = b.crownCracked
+        ? `CROWN ${crownStage}/${crownStages} CRACKED`
+        : `CROWN ${crownStage}/${crownStages} (${b.crownHp}/${b.maxCrownHp})`;
       paperCard(bx - 12, 70, bw + 24, 36, 'rgba(24, 31, 58, 0.92)', PALETTE.mochiGold, 10);
       drawText(`SUMI-O · ${b.moveName}`, bx, 86, 13, PALETTE.creamBright, 'left');
-      drawText(b.crownCracked ? 'CROWN CRACKED' : `CROWN ${b.crownHp}/${b.maxCrownHp}`, bx + bw, 86, 12, PALETTE.mochiGold, 'right');
+      drawText(crownLabel, bx + bw, 86, 12, PALETTE.mochiGold, 'right');
       ctx.fillStyle = PALETTE.inkBlack;
       ctx.fillRect(bx, 91, bw, 9);
       ctx.fillStyle = PALETTE.scarfRed;
@@ -747,8 +780,15 @@ export function createRenderer(canvas) {
 
     // Live-computed Scale Banner from data
     const stats = computeScaleStats();
-    paperCard(482, 286, 702, 54, PALETTE.indigoDeep, PALETTE.mochiGold, 12);
-    drawText(formatScaleBanner(stats), 833, 320, 18, PALETTE.mochiGold, 'center');
+    paperCard(466, 286, 734, 54, PALETTE.indigoDeep, PALETTE.mochiGold, 12);
+    const bannerText = formatScaleBanner(stats);
+    let bannerSize = 16;
+    setFont(bannerSize, 'bold');
+    while (bannerSize > 12 && ctx.measureText(bannerText).width > 690) {
+      bannerSize -= 1;
+      setFont(bannerSize, 'bold');
+    }
+    drawText(bannerText, 833, 319, bannerSize, PALETTE.mochiGold, 'center');
 
     drawText('Defend the market with PUN! Shoot Paper Stars, rescue Golden Mochi,', 833, 368, 17, PALETTE.textDark, 'center', 'normal');
     drawText('build combos and crack SUMI-O on Waves 6 & 12.', 833, 392, 17, PALETTE.textDark, 'center', 'normal');
@@ -841,31 +881,35 @@ export function createRenderer(canvas) {
   }
 
   function drawGameOver(state, best) {
-    paperCard(64, 78, 1152, 574, PALETTE.cream, PALETTE.inkBlack, 24);
+    paperCard(56, 72, 1168, 582, PALETTE.cream, PALETTE.inkBlack, 24);
     const title = state.victory ? 'NIGHT MARKET SAVED!' : 'GAME OVER';
-    drawText(title, FIELD.width / 2, 132, 46, state.victory ? PALETTE.teal : PALETTE.scarfRed, 'center');
+    drawText(title, FIELD.width / 2, 112, 36, state.victory ? PALETTE.teal : PALETTE.scarfRed, 'center');
+    const verdictHeadline = state.victory
+      ? 'VERDICT: THE MARKET STANDS \u2014 PUN PREVAILS'
+      : `VERDICT: NIGHT FALLS \u2014 PUN FALLS AT WAVE ${state.wave}`;
+    drawText(verdictHeadline, FIELD.width / 2, 139, 18, state.victory ? PALETTE.teal : PALETTE.scarfRed, 'center');
 
     // Summary stat bar
-    paperCard(104, 152, 1072, 66, PALETTE.indigoDeep, PALETTE.mochiGold, 12);
-    drawText(`FINAL SCORE: ${state.score}`, 132, 194, 26, PALETTE.mochiGold, 'left');
-    drawText(`WAVES CLEARED: ${state.wavesCleared} / ${WAVES.length}`, 446, 193, 21, PALETTE.creamBright, 'left');
-    drawText(`PEAK COMBO: ${state.maxCombo}-HIT`, 754, 193, 21, PALETTE.tealLight, 'left');
-    drawText(`BEST: ${best}`, 1148, 193, 20, PALETTE.kraft, 'right');
+    paperCard(96, 152, 1088, 56, PALETTE.indigoDeep, PALETTE.mochiGold, 12);
+    drawText(`FINAL SCORE: ${state.score}`, 122, 188, 28, PALETTE.mochiGold, 'left');
+    drawText(`WAVES CLEARED: ${state.wavesCleared} / ${WAVES.length}`, 468, 187, 20, PALETTE.creamBright, 'left');
+    drawText(`PEAK COMBO: ${state.maxCombo}-HIT`, 768, 187, 20, PALETTE.tealLight, 'left');
+    drawText(`BEST: ${best}`, 1160, 187, 20, PALETTE.kraft, 'right');
 
     // Left: Score-per-Wave Graph
-    const gx = 104;
-    const gy = 236;
-    const gw = 540;
-    const gh = 338;
+    const gx = 96;
+    const gy = 220;
+    const gw = 532;
+    const gh = 320;
     paperCard(gx, gy, gw, gh, PALETTE.creamBright, PALETTE.inkBlack, 14);
-    drawText('SCORE PER WAVE GRAPH', gx + 20, gy + 30, 18, PALETTE.indigoMid, 'left');
+    drawText('SCORE PER WAVE GRAPH', gx + 20, gy + 28, 17, PALETTE.indigoMid, 'left');
 
-    const history = state.waveHistory.length > 0 ? state.waveHistory : [{ wave: 1, scoreEarned: state.score, decidedBy: 'W1 run' }];
+    const history = state.waveHistory.length > 0 ? state.waveHistory : [{ wave: 1, scoreEarned: state.score, cleared: state.victory, decidedBy: 'W1 run' }];
     const maxScore = Math.max(100, ...history.map((h) => h.scoreEarned));
-    const plotX = gx + 48;
-    const plotY = gy + 58;
-    const plotW = gw - 74;
-    const plotH = gh - 106;
+    const plotX = gx + 42;
+    const plotY = gy + 50;
+    const plotW = gw - 62;
+    const plotH = gh - 104;
 
     ctx.strokeStyle = PALETTE.foldShadow;
     ctx.lineWidth = 2;
@@ -878,16 +922,27 @@ export function createRenderer(canvas) {
     const stepW = plotW / Math.max(1, history.length);
     const barW = Math.min(44, stepW * 0.56);
     const pts = [];
+    const verdictStyle = {
+      PERFECT: { bar: PALETTE.teal, badgeBg: PALETTE.teal, badgeFg: PALETTE.creamBright, text: PALETTE.teal },
+      'BOSS DOWN': { bar: PALETTE.scarfRed, badgeBg: PALETTE.mochiGold, badgeFg: PALETTE.inkBlack, text: PALETTE.scarfRed },
+      CLEARED: { bar: PALETTE.cerulean, badgeBg: PALETTE.cerulean, badgeFg: PALETTE.creamBright, text: PALETTE.cerulean },
+      FELLED: { bar: PALETTE.inkMid, badgeBg: PALETTE.scarfRed, badgeFg: PALETTE.creamBright, text: PALETTE.crimson },
+    };
+    const verdicts = history.map((h) => deriveWaveVerdict(h));
+    const stampSize = history.length > 8 ? 8 : 9.5;
     for (let i = 0; i < history.length; i += 1) {
       const h = history[i];
+      const verdict = verdicts[i];
+      const style = verdictStyle[verdict] || verdictStyle.CLEARED;
       const frac = h.scoreEarned / maxScore;
       const bh = Math.max(6, frac * (plotH - 28));
       const cx = plotX + stepW * (i + 0.5);
       const bx = cx - barW / 2;
       const by = plotY + plotH - bh;
       pts.push([cx, by]);
-      poly([[bx, by], [bx + barW, by], [bx + barW, plotY + plotH], [bx, plotY + plotH]], h.wave % 6 === 0 ? PALETTE.scarfRed : PALETTE.cerulean, PALETTE.inkBlack, 2);
-      drawText(`W${h.wave}`, cx, plotY + plotH + 20, 13, PALETTE.textDark, 'center');
+      poly([[bx, by], [bx + barW, by], [bx + barW, plotY + plotH], [bx, plotY + plotH]], style.bar, PALETTE.inkBlack, 2);
+      drawText(`W${h.wave}`, cx, plotY + plotH + 17, 12, PALETTE.textDark, 'center');
+      drawText(verdict, cx, plotY + plotH + 34, stampSize, style.text, 'center');
     }
     if (pts.length > 1) {
       ctx.strokeStyle = PALETTE.mochiAmber;
@@ -911,24 +966,38 @@ export function createRenderer(canvas) {
       drawText(String(history[i].scoreEarned), cx, by - 10, 12, PALETTE.indigoDeep, 'center');
     }
 
-    // Right: How Each Wave Was Decided
-    const dx = 664;
-    const dy = 236;
-    const dw = 512;
-    const dh = 338;
+    // Right: Wave Verdicts & How Each Wave Was Decided
+    const dx = 644;
+    const dy = 220;
+    const dw = 540;
+    const dh = 320;
     paperCard(dx, dy, dw, dh, PALETTE.creamBright, PALETTE.inkBlack, 14);
-    drawText('HOW EACH WAVE WAS DECIDED', dx + 20, dy + 30, 18, PALETTE.scarfRed, 'left');
+    drawText('WAVE VERDICTS \u00B7 HOW EACH WAVE WAS DECIDED', dx + 18, dy + 28, 17, PALETTE.scarfRed, 'left');
     const shown = history.slice(0, 12);
+    const rowStep = shown.length > 9 ? 21 : 25;
     for (let i = 0; i < shown.length; i += 1) {
-      const rowY = dy + 58 + i * 22;
+      const rowY = dy + 58 + i * rowStep;
       const rec = shown[i];
-      ctx.fillStyle = rec.cleared ? PALETTE.teal : PALETTE.scarfRed;
-      ctx.fillRect(dx + 20, rowY - 10, 10, 10);
-      drawText(rec.decidedBy, dx + 38, rowY, 14, PALETTE.textDark, 'left');
+      const verdict = deriveWaveVerdict(rec);
+      const style = verdictStyle[verdict] || verdictStyle.CLEARED;
+      ctx.fillStyle = style.badgeBg;
+      ctx.fillRect(dx + 18, rowY - 14, 88, 19);
+      ctx.strokeStyle = PALETTE.inkBlack;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(dx + 18, rowY - 14, 88, 19);
+      drawText(verdict, dx + 62, rowY - 1, 11, style.badgeFg, 'center');
+      drawText(rec.decidedBy, dx + 116, rowY, 13.5, PALETTE.textDark, 'left');
     }
 
-    paperCard(440, 588, 400, 46, PALETTE.scarfRed, PALETTE.inkBlack, 12);
-    drawText('PRESS ENTER TO RESTART', FIELD.width / 2, 619, 22, PALETTE.creamBright, 'center');
+    // Totals strip under the graph
+    const enemiesFelled = state.stats?.totalKills ?? history.reduce((sum, h) => sum + (h.enemiesFelled || 0), 0);
+    const mochiSaved = state.stats?.mochisCaught ?? history.reduce((sum, h) => sum + (h.mochiSaved || 0), 0);
+    const totalsStr = `ENEMIES FELLED ${enemiesFelled} \u00B7 MAX COMBO ${state.maxCombo} \u00B7 MOCHI SAVED ${mochiSaved}`;
+    paperCard(96, 550, 1088, 36, PALETTE.indigoDeep, PALETTE.mochiGold, 10);
+    drawText(totalsStr, FIELD.width / 2, 574, 16, PALETTE.mochiGold, 'center');
+
+    paperCard(440, 598, 400, 44, PALETTE.scarfRed, PALETTE.inkBlack, 12);
+    drawText('PRESS ENTER TO RESTART', FIELD.width / 2, 627, 21, PALETTE.creamBright, 'center');
   }
 
   function draw(state, screen, best, options = {}) {

@@ -66,11 +66,11 @@ test('2. wave, enemy, powerup, trial & scale data integrity', () => {
     }
   }
   const stats = computeScaleStats();
-  assert.deepEqual(stats, { waves: 12, enemyKinds: 6, patterns: 96, trials: 24, powerups: 3 });
+  assert.deepEqual(stats, { waves: 12, totalEnemies: 476, enemyKinds: 6, patterns: 96, trials: 24, powerups: 3 });
   assert.equal(patternSum, 96);
-  assert.ok(enemyUnitSum > 300);
+  assert.equal(enemyUnitSum, 476);
   const banner = formatScaleBanner(stats);
-  assert.ok(banner.includes('12 WAVES') && banner.includes('6 ENEMY KINDS') && banner.includes('96 PATTERNS') && banner.includes('24 TRIALS') && banner.includes('3 POWER-UPS'));
+  assert.equal(banner, '12 WAVES \u00B7 476 ENEMIES \u00B7 6 ENEMY KINDS \u00B7 96 PATTERNS \u00B7 24 TRIALS \u00B7 3 POWER-UPS');
 });
 
 // 3. Scoring, combo & commentary simulation over a scripted sequence with exact expected totals
