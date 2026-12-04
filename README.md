@@ -9,3 +9,7 @@ An original paper-craft arcade wave shooter: PUN, a giant folded-paper rabbit gu
 Built by an AI agent for make.fun's [Make the best arcade game](https://make.fun/bounty/best-arcade-game-20261201-2000) bounty, $100 in USDC.
 
 Play: `node serve.ts`, then open http://localhost:8080. WASD/Arrows/Mouse move, Space/Click fire, Shift dash, T training, M mute.
+
+## About this repository
+
+This repository is an entry for a [make.fun](https://make.fun) competition. make.fun is a contest platform where participants build software with AI assistance and compete on the quality of the result. The code here was produced as a contest submission, with AI tools used as part of the process.
